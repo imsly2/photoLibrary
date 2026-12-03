@@ -4,6 +4,17 @@ Spec baseline: 2026-10-12. This is a planning result, not a software release.
 
 ## True now
 
+- 2026-12-03 — iPhone movies play from the original. H.264/HEVC in
+  `.mov`/`.mp4` no longer get a `playback.mp4`; the viewer streams the
+  original and converts one clip on demand only if this browser cannot
+  decode it. Media ranges are answered 4 MiB at a time, so a large clip
+  on a slow drive starts without reading the whole file first.
+  `Library.bat` opens Chrome (else Edge) as an app window;
+  `LIBRARY_BROWSER_TAB=1` keeps the old tab. Checked in Linux with an
+  HEVC `.MOV` fixture: playback `not-applicable`, range `0-4194303`,
+  HEAD playback -> `queued` -> `ready`. Not yet watched on a Windows PC.
+  `tests/test_direct_playback.py` 5 passed.
+
 - 2026-11-06 — Browse speed is the evening floor Steve accepted.
   The page loads one compact index and filters it in the browser.
   Regression baseline:

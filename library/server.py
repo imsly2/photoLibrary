@@ -55,6 +55,9 @@ def _lower_thread_priority() -> None:
         return
 
 
+MEDIA_RANGE_MAX_BYTES = 4 * 1024 * 1024
+
+
 def _media_cache(which: str | None, mtime_ns: int, size: int) -> tuple[str, str | None]:
     etag = '"%x-%x"' % (mtime_ns, size)
     if which in {"thumb", "camera", "preview", "poster", "face"}:
@@ -1115,6 +1118,11 @@ class LibraryHandler(BaseHTTPRequestHandler):
                 if spec is None:
                     raise fail("invalid-range")
                 start, end = spec
+                # Browsers open a video with "bytes=0-". Answering that with
+                # the whole file means reading all of it off the drive before
+                # the first frame. Send one bounded piece; the player asks
+                # for the next piece as it plays or seeks.
+                end = min(end, start + MEDIA_RANGE_MAX_BYTES - 1)
                 length = end - start + 1
                 with path.open("rb") as handle:
                     handle.seek(start)

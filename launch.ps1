@@ -196,6 +196,29 @@ function Get-LibraryListenUrl {
     return ("http://{0}:{1}/" -f $hostName, $port)
 }
 
+function Find-AppBrowser {
+    # Chrome first: it decodes iPhone HEVC video with the graphics card and
+    # needs no Store add-on. Edge ships with Windows and needs Microsoft's
+    # HEVC Video Extensions for HEVC; the page converts a clip only if needed.
+    $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)
+    $names = @(
+        "Google\Chrome\Application\chrome.exe",
+        "Microsoft\Edge\Application\msedge.exe"
+    )
+    foreach ($name in $names) {
+        foreach ($root in $roots) {
+            if ([string]::IsNullOrEmpty($root)) {
+                continue
+            }
+            $candidate = Join-Path $root $name
+            if (Test-Path -LiteralPath $candidate) {
+                return $candidate
+            }
+        }
+    }
+    return $null
+}
+
 function Open-LibraryPage {
     param([Parameter(Mandatory = $true)][string]$Url)
     $open = $Url
@@ -203,9 +226,23 @@ function Open-LibraryPage {
         $open = $Url.TrimEnd("/") + "/#import-iphone"
     }
     Write-Host $open
-    if (-not $NoBrowser) {
-        Start-Process $open
+    if ($NoBrowser) {
+        return
     }
+    # Own window with no tabs or address bar. LIBRARY_BROWSER_TAB=1 keeps the
+    # old behaviour (a tab in the default browser).
+    if ($env:LIBRARY_BROWSER_TAB -ne "1") {
+        $browser = Find-AppBrowser
+        if ($browser) {
+            try {
+                Start-Process -FilePath $browser -ArgumentList @("--app=$open") | Out-Null
+                return
+            } catch {
+                Write-Host "Could not open an app window; opening a browser tab."
+            }
+        }
+    }
+    Start-Process $open
 }
 
 function Test-ThisLibraryIsOpen {
