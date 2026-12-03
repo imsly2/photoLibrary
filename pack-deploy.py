@@ -80,7 +80,7 @@ ROOT_ALWAYS = frozenset(
 )
 
 ROOT_EXTRA_SUFFIXES = (".bat", ".ps1", ".sh", ".ico")
-INCLUDE_DIRS = ("library",)
+INCLUDE_DIRS = ("library", "shell")
 
 
 def _norm(name: str) -> str:

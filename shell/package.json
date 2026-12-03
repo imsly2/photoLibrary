@@ -1,0 +1,8 @@
+{
+  "name": "library",
+  "productName": "Library",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Library's own window. The Python server does the work; this only shows the page.",
+  "main": "main.js"
+}
