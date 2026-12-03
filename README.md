@@ -33,8 +33,8 @@ folder is added to the library.
 1. **Get the folder.** Clone this repo over HTTPS, or download the ZIP
    and unzip it somewhere on the PC. No GitHub account.
 2. **Setup once.** Double-click `Setup.bat`. That needs the internet
-   (Python, ffmpeg, optional git, and optional face / object / place
-   models). Models stay in `library-data/`. Setup also writes a Desktop
+   (Python, ffmpeg, optional git, the Library window, and optional
+   face / object / place models). Models stay in `library-data/`. Setup also writes a Desktop
    / Start Menu **Library** icon (`CreateShortcut.bat` can recreate it).
    If the iPhone helper needs it, Setup installs the .NET 10 runtime.
    Open Apple Devices (or iTunes) once on that PC before plugging in a
@@ -42,9 +42,13 @@ folder is added to the library.
    again.
 3. **Library daily.** Double-click the **Library** icon (or `Library.bat`
    in this folder, not a scripts folder). `Launch.bat` does the same
-   thing. A browser window opens on this computer. Leave that black
-   window open. Closing it stops Library. If a launch says Library is
-   already open, the server is still running: use the address it prints.
+   thing. Library opens in its own window (Setup downloads that window,
+   about 110 MB, into `.local/electron`). Closing the Library window
+   stops Library; the black window minimizes itself and closes too.
+   Without that download, Library opens as a Chrome or Edge window and
+   the black window stays: closing the black window stops Library. Set
+   `LIBRARY_BROWSER_TAB=1` to get a plain browser tab instead. If a
+   launch says Library is already open, it brings that window forward.
 4. **Import iPhone.** Double-click `ImportIphone.bat` in this same
    folder. That opens the copy screen. If Library is already open, it
    does not start a second server. The copy tool lives in this repo.

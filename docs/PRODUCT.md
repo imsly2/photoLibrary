@@ -591,10 +591,14 @@ Every video gets:
   CRF 28, long enough to cover the whole clip. This is the small
   scrub/preview the grid and the carousel play — not a second copy of
   the original.
-- `playback.mp4` only when the original is not a browser-safe MP4
-  (typical iPhone `.MOV` / HEVC). A browser-safe MP4 (H.264 + AAC/mp3
-  in `.mp4` / `.m4v`) is `not-applicable`: the viewer plays the original
-  and no playback file is stored. When a stored playback is still
+- `playback.mp4` only when the original cannot play directly. H.264 or
+  HEVC with AAC/mp3 (or no audio) in `.mp4` / `.m4v` / `.mov` — every
+  iPhone clip — is `not-applicable`: the viewer streams the original
+  and no playback file is stored. Chromium (Chrome 107+, Electron 22+)
+  decodes HEVC with the graphics card. If the original does not decode
+  in this browser (an error, or sound with no picture), the page asks
+  for `playback`, the server sets that one item back to `queued`, and
+  converts only that clip. When a stored playback is still
   needed it is full-length H.264 + AAC with a size policy: longest
   side at most 1280, CRF 23, AAC 128k. Remux (bitstream copy) only
   when the source is already those codecs, already ≤1280 wide, and

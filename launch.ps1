@@ -196,6 +196,64 @@ function Get-LibraryListenUrl {
     return ("http://{0}:{1}/" -f $hostName, $port)
 }
 
+function Hide-ThisConsole {
+    try {
+        Add-Type -Namespace LibraryShell -Name Console -MemberDefinition @"
+[DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow();
+[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hWnd, int nCmdShow);
+"@ -ErrorAction SilentlyContinue
+        $handle = [LibraryShell.Console]::GetConsoleWindow()
+        if ($handle -ne [System.IntPtr]::Zero) {
+            # 6 = minimize. Still on the taskbar if someone needs the log.
+            [LibraryShell.Console]::ShowWindow($handle, 6) | Out-Null
+        }
+    } catch {}
+}
+
+function Find-AppBrowser {
+    # Chrome first: it decodes iPhone HEVC video with the graphics card and
+    # needs no Store add-on. Edge ships with Windows and needs Microsoft's
+    # HEVC Video Extensions for HEVC; the page converts a clip only if needed.
+    $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)
+    $names = @(
+        "Google\Chrome\Application\chrome.exe",
+        "Microsoft\Edge\Application\msedge.exe"
+    )
+    foreach ($name in $names) {
+        foreach ($root in $roots) {
+            if ([string]::IsNullOrEmpty($root)) {
+                continue
+            }
+            $candidate = Join-Path $root $name
+            if (Test-Path -LiteralPath $candidate) {
+                return $candidate
+            }
+        }
+    }
+    return $null
+}
+
+function Get-LibraryWindowExe {
+    $exe = Join-Path $AppFolder ".local\electron\electron.exe"
+    $shell = Join-Path $AppFolder "shell\main.js"
+    if ((Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $shell)) {
+        return $exe
+    }
+    return $null
+}
+
+function Get-LibraryWindowProcesses {
+    param([string]$Exe)
+    if ([string]::IsNullOrEmpty($Exe)) {
+        return @()
+    }
+    return @(Get-Process -Name "electron" -ErrorAction SilentlyContinue | Where-Object {
+        try { [string]::Equals($_.Path, $Exe, [System.StringComparison]::OrdinalIgnoreCase) } catch { $false }
+    })
+}
+
+$script:LibraryWindowExe = $null
+
 function Open-LibraryPage {
     param([Parameter(Mandatory = $true)][string]$Url)
     $open = $Url
@@ -203,9 +261,38 @@ function Open-LibraryPage {
         $open = $Url.TrimEnd("/") + "/#import-iphone"
     }
     Write-Host $open
-    if (-not $NoBrowser) {
-        Start-Process $open
+    if ($NoBrowser) {
+        return
     }
+    # 1. Library's own window (Electron from Setup). A second launch reuses
+    #    the open window. LIBRARY_BROWSER_TAB=1 skips 1 and 2.
+    # 2. Chrome or Edge as an app window: no tabs or address bar.
+    # 3. A tab in the default browser.
+    if ($env:LIBRARY_BROWSER_TAB -ne "1") {
+        $windowExe = Get-LibraryWindowExe
+        if ($windowExe) {
+            try {
+                $shellDir = Join-Path $AppFolder "shell"
+                Start-Process -FilePath $windowExe -ArgumentList @(('"' + $shellDir + '"'), ("--library-url=" + $open)) | Out-Null
+                $script:LibraryWindowExe = $windowExe
+                return
+            } catch {
+                Write-Host "Could not open the Library window; trying Chrome or Edge."
+            }
+        }
+    }
+    if ($env:LIBRARY_BROWSER_TAB -ne "1") {
+        $browser = Find-AppBrowser
+        if ($browser) {
+            try {
+                Start-Process -FilePath $browser -ArgumentList @("--app=$open") | Out-Null
+                return
+            } catch {
+                Write-Host "Could not open an app window; opening a browser tab."
+            }
+        }
+    }
+    Start-Process $open
 }
 
 function Test-ThisLibraryIsOpen {
@@ -432,7 +519,24 @@ try {
     Write-Host ("Library is running as pid {0}." -f $serverPid)
     Open-LibraryPage $url
     if ($serverPid -gt 4) {
-        Wait-Process -Id $serverPid
+        if ($script:LibraryWindowExe) {
+            # Closing the Library window closes Library, like an app. This
+            # black window stays out of the way while it runs.
+            Write-Host "Library is open in its own window. Closing that window stops Library."
+            Hide-ThisConsole
+            Start-Sleep -Seconds 3
+            while ($true) {
+                if (-not (Get-Process -Id $serverPid -ErrorAction SilentlyContinue)) { break }
+                if ((Get-LibraryWindowProcesses -Exe $script:LibraryWindowExe).Count -eq 0) {
+                    Write-Host "Library window closed. Stopping Library."
+                    & taskkill.exe /PID $proc.Id /T /F | Out-Null
+                    break
+                }
+                Start-Sleep -Milliseconds 700
+            }
+        } else {
+            Wait-Process -Id $serverPid
+        }
     }
     exit 0
 } catch {

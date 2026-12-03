@@ -774,7 +774,7 @@ editor.
 | Tile badges LIVE / ♥ / missing | LIVE and heart already exist. `.missing-badge` on the tile plus Info `#info-missing` when `available` is false. No auto-delete. Locate if the last-known folder is here. |
 | Recently added + per-folder browse | `#filter-recent` after a scan (`recent=1`). `#filter-folder` and Settings **Show photos** send `source=<id>`. Not albums. |
 | Keyboard help `?` | `#keyboard-help` overlay of locked keys. Not an editor. I / Alt+Enter toggle Info. |
-| Remember window / last view | Last Library vs Globe and last filter for the session. Zoom/sort already persist. This is a browser tab — do not persist OS window size via Electron. |
+| Remember window / last view | Last Library vs Globe and last filter for the session. Zoom/sort already persist. The Electron shell remembers its own window size and position (`window.json` in its user data); the page does not. |
 | Missing-original polish | Stronger banner / disabled Open+Delete-file. Reveal if the last-known file is here; Locate if the folder is. Core placeholders stay Must. |
 
 ### Later / non-goals

@@ -42,6 +42,12 @@ VIDEO_SLOTS = ("poster", "proxy", "playback")
 SAFE_VIDEO_CODECS = frozenset({"h264"})
 SAFE_AUDIO_CODECS = frozenset({"aac", "mp3"})
 SAFE_MP4_SUFFIXES = frozenset({".mp4", ".m4v"})
+# Chromium (Chrome 107+, Electron 22+) plays these straight from the original
+# file, HEVC with the graphics card. An iPhone .MOV is the same box layout as
+# MP4. No playback.mp4 is made for them unless the viewer asks (see
+# request_playback): the page falls back when this browser cannot decode it.
+DIRECT_VIDEO_CODECS = frozenset({"h264", "hevc"})
+DIRECT_SUFFIXES = frozenset({".mp4", ".m4v", ".mov"})
 PROXY_CRF = 28
 PROXY_PRESET = "veryfast"
 PROXY_MAXRATE = "800k"
@@ -353,6 +359,47 @@ def browser_safe_mp4(source: Path) -> bool:
     return audio is None or audio in SAFE_AUDIO_CODECS
 
 
+def direct_playable(source: Path) -> bool:
+    """Original is H.264 or HEVC (+AAC/mp3) in MP4/MOV: play it, do not convert."""
+    if file_suffix(source) not in DIRECT_SUFFIXES:
+        return False
+    video, audio = _stream_codecs(source)
+    if video not in DIRECT_VIDEO_CODECS:
+        return False
+    return audio is None or audio in SAFE_AUDIO_CODECS
+
+
+_forced_playback: set[tuple[str, str]] = set()
+
+
+def request_playback(root: Path, item_id: str) -> bool:
+    """The viewer could not play this original. Convert this one clip now.
+
+    Only a video whose playback slot is `not-applicable` is requeued; any
+    other state already has a file, a queued job, or an error.
+    """
+    from library.item_index import root_key
+
+    if type(item_id) is not str or not item_id:
+        return False
+    current = try_load_item(root, item_id)
+    if current is None or current.get("kind") != "video":
+        return False
+    status = ((current.get("renditions") or {}).get("status") or {}).get("playback")
+    if status != "not-applicable":
+        return False
+    _forced_playback.add((root_key(root), item_id))
+    publish_slot_status(root, item_id, "playback", "queued", None)
+    note_wanted(root, item_id)
+    return True
+
+
+def _playback_forced(root: Path, item_id: str) -> bool:
+    from library.item_index import root_key
+
+    return (root_key(root), item_id) in _forced_playback
+
+
 def can_remux_to_mp4(source: Path) -> bool:
     video, audio = _stream_codecs(source)
     if video not in SAFE_VIDEO_CODECS:
@@ -394,19 +441,22 @@ def should_remux_playback(source: Path) -> bool:
     return _file_size(source) <= PLAYBACK_REMUX_MAX_BYTES
 
 
-def write_playback(source: Path, dest: Path) -> str:
-    """Write size-capped H.264+AAC MP4. Returns ready|not-applicable|error."""
+def write_playback(source: Path, dest: Path, force: bool = False) -> str:
+    """Write size-capped H.264+AAC MP4. Returns ready|not-applicable|error.
+
+    `force` converts even a directly playable original (the viewer asked).
+    """
     started = time.perf_counter()
     try:
-        return _write_playback(source, dest)
+        return _write_playback(source, dest, force)
     finally:
         _account_encode(started)
 
 
-def _write_playback(source: Path, dest: Path) -> str:
+def _write_playback(source: Path, dest: Path, force: bool = False) -> str:
     dest.parent.mkdir(parents=True, exist_ok=True)
     cleanup_tmp_siblings(dest)
-    if browser_safe_mp4(source):
+    if not force and (browser_safe_mp4(source) or direct_playable(source)):
         if dest.exists():
             try:
                 dest.unlink()
@@ -1205,12 +1255,15 @@ def _encode_job(root: Path, item_id: str, slot: str, source: Path, cap: int, io_
             try:
                 cleanup_tmp_siblings(dest)
                 signature = _source_signature(source)
-                if slot == "playback" and browser_safe_mp4(source):
+                forced = slot == "playback" and _playback_forced(root, item_id)
+                if slot == "playback" and not forced and (
+                    browser_safe_mp4(source) or direct_playable(source)
+                ):
                     outcome = "not-applicable"
                 elif dest.is_file() and dest.stat().st_size > 0:
                     outcome = "existing"
                 elif slot == "playback":
-                    outcome = write_playback(source, stage)
+                    outcome = write_playback(source, stage, force=forced)
                 else:
                     writer = write_proxy if slot == "proxy" else write_webp
                     encode_source = source
@@ -1246,6 +1299,10 @@ def _encode_job(root: Path, item_id: str, slot: str, source: Path, cap: int, io_
                 return True
         except OSError:
             outcome = "error"
+        if slot == "playback":
+            from library.item_index import root_key
+
+            _forced_playback.discard((root_key(root), item_id))
         if outcome == "ready":
             os.replace(stage, dest)
         if outcome in {"ready", "existing"}:

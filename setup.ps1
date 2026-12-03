@@ -535,6 +535,55 @@ function Ensure-IphoneTool {
     Write-Host "Phone helper did not print its usage. Import iPhone will show the tool's own message."
 }
 
+function Ensure-LibraryWindow {
+    # Library's own window: a pinned Electron in .local\electron (about
+    # 110 MB, app-local, never committed). Without it Library.bat opens a
+    # Chrome or Edge app window instead, so a failure here is not fatal.
+    $pin = Get-Content -LiteralPath (Join-Path $AppFolder "shell\electron.json") -Raw | ConvertFrom-Json
+    $dest = Join-Path $AppFolder ".local\electron"
+    $exe = Join-Path $dest "electron.exe"
+    $stamp = Join-Path $dest "version"
+    if ((Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $stamp)) {
+        if ((Get-Content -LiteralPath $stamp -Raw).Trim() -eq [string]$pin.version) {
+            Write-Host ("Library window (Electron " + $pin.version + "): ready")
+            return
+        }
+    }
+    $url = "https://github.com/electron/electron/releases/download/v" + $pin.version + "/" + $pin.zip
+    if ($DryRun) {
+        Write-Host ("Dry-run: would download " + $url + " into .local\electron")
+        return
+    }
+    Write-Host ("Downloading Library window (Electron " + $pin.version + ", about 110 MB)...")
+    $tmpZip = Join-Path ([System.IO.Path]::GetTempPath()) ("library-" + $pin.zip)
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $prevProgress = $ProgressPreference
+        $ProgressPreference = "SilentlyContinue"
+        Invoke-WebRequest -Uri $url -OutFile $tmpZip -UseBasicParsing
+        $ProgressPreference = $prevProgress
+        $hash = (Get-FileHash -LiteralPath $tmpZip -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($hash -ne ([string]$pin.sha256).ToLowerInvariant()) {
+            Write-Host "The Electron download did not match its checksum. Library will use a Chrome or Edge window."
+            return
+        }
+        if (Test-Path -LiteralPath $dest) {
+            Remove-Item -LiteralPath $dest -Recurse -Force
+        }
+        New-Item -ItemType Directory -Path $dest -Force | Out-Null
+        Expand-Archive -LiteralPath $tmpZip -DestinationPath $dest -Force
+        Set-Content -LiteralPath $stamp -Value ([string]$pin.version) -Encoding ASCII
+        Write-Host "Library window: ready"
+    } catch {
+        Write-Host ("Could not set up the Library window: " + $_)
+        Write-Host "Library will open in a Chrome or Edge window instead. Run Setup.bat again later to retry."
+    } finally {
+        if (Test-Path -LiteralPath $tmpZip) {
+            Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 try {
     if ($DryRun) {
         Write-Host "Dry-run -- no winget, pip, or model download."
@@ -627,7 +676,8 @@ try {
         exit 1
     }
 
-    Write-Step -Number 9 -Total 9 -Text "Creating Desktop and Start Menu shortcuts..."
+    Write-Step -Number 9 -Total 9 -Text "Setting up the Library window and Desktop / Start Menu shortcuts..."
+    Ensure-LibraryWindow
     Install-Shortcuts
     Ensure-IphoneTool
 

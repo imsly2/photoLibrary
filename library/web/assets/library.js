@@ -4170,12 +4170,24 @@
   }
 
   function browserCanPlayOriginal(item) {
-    const type = originalVideoType(item);
+    let type = originalVideoType(item);
     if (!type) {
       return false;
     }
+    // An iPhone .MOV is the same ISO box layout as MP4, and Chromium plays it
+    // even though canPlayType("video/quicktime") answers "". Whether the HEVC
+    // or H.264 inside decodes is checked on the loaded preload (videoWidth).
+    if (type === "video/quicktime") {
+      type = "video/mp4";
+    }
     const result = viewerVideo.canPlayType(type);
     return result === "probably" || result === "maybe";
+  }
+
+  // Audio-only success: the container opened but the video codec did not
+  // decode (for example HEVC on a browser without an HEVC decoder).
+  function decodedNoPicture(video) {
+    return !!video && video.readyState >= 1 && !(video.videoWidth > 0);
   }
 
   function playbackStatus(item) {
@@ -4188,7 +4200,7 @@
 
   function prefersDerivedPlayback(item) {
     const name = ((item && item.filename) || "").toLowerCase();
-    return name.endsWith(".mov") || name.endsWith(".avi") || name.endsWith(".mkv");
+    return name.endsWith(".avi") || name.endsWith(".mkv");
   }
 
   function mediaWhichUrl(item, which) {
@@ -4243,6 +4255,10 @@
           viewerVideo.currentTime = t;
         }
       } catch (err) {}
+      if (state === "original" && decodedNoPicture(viewerVideo)) {
+        promoteToPlaybackOrUnavailable(item, t);
+        return;
+      }
       viewerVideo.playbackRate = rate;
       layoutVideo(item, true);
       applyViewerVolume();
@@ -4274,7 +4290,7 @@
     viewerVideo.src = url;
   }
 
-  function pollPlaybackReady(item, startTime) {
+  function pollPlaybackReady(item, startTime, onDemand) {
     cancelOriginalPreload();
     setVideoSourceState("loading");
     const started = Date.now();
@@ -4293,7 +4309,7 @@
         return;
       }
       const status = playbackStatus(live);
-      if (status === "error" || status === "not-applicable") {
+      if (status === "error" || (status === "not-applicable" && !onDemand)) {
         setVideoSourceState("unavailable");
         return;
       }
@@ -4330,6 +4346,12 @@
     }
     if (status === "queued") {
       pollPlaybackReady(item, startTime);
+      return;
+    }
+    if (status === "not-applicable" && item && item.kind === "video") {
+      // The original was expected to play here and did not. Asking for the
+      // playback file makes the server convert this one clip now.
+      pollPlaybackReady(item, startTime, true);
       return;
     }
     setVideoSourceState("unavailable");
@@ -4376,6 +4398,10 @@
     };
     preload.oncanplay = function () {
       if (originalPreloadId !== item.id || viewerItemId !== item.id || viewer.hidden) {
+        return;
+      }
+      if (decodedNoPicture(preload)) {
+        promoteToPlaybackOrUnavailable(item, startTime);
         return;
       }
       swapViewerTo(item, originalUrl, "original", startTime);
@@ -4451,6 +4477,10 @@
       }
       markVideoWhich("proxy");
       viewerVideo.src = proxyUrl;
+      // No proxy yet. The original may still be loading; let that finish.
+      if (originalPreloadId === item.id && originalPreload) {
+        return;
+      }
       promoteToPlaybackOrUnavailable(item, startTime);
     };
     viewerVideo.onloadedmetadata = function () {
